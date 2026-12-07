@@ -1,6 +1,6 @@
 // Shared by the Repos view and the Queue view: the config file, the repos and their worktrees.
 
-import { exec, spaces, panes, home, readTextFile, writeTextFile } from "herdr";
+import { exec, spaces, panes, home, readTextFile, writeTextFile, layoutOptions } from "herdr";
 
 const CONFIG = ".config/agent-deck/config.json";
 
@@ -20,6 +20,28 @@ export const config = async () => (await readConfig()).cfg;
 export async function writeConfig(cfg, raw) {
   await exec("mkdir", ["-p", `${home()}/${CONFIG}`.replace(/\/[^/]+$/, "")]);
   await writeTextFile(`${home()}/${CONFIG}`, `${JSON.stringify(cfg, null, 2)}\n`, raw);
+}
+
+export const DEFAULT_CAP = 3;
+
+// The two settings that Herdr's Settings window can show: a layout that declares them holds them.
+// `inLook` is true then. The config file has them for a layout that does not.
+export function agentSettings(cfg) {
+  const look = layoutOptions();
+  const inLook = "agent_deck_sessions" in look || "agent_deck_trust" in look;
+  return {
+    inLook,
+    cap: Number(look.agent_deck_sessions ?? cfg.agent?.maxParallel ?? DEFAULT_CAP),
+    trust: look.agent_deck_trust ?? cfg.agent?.acceptTrust === true,
+  };
+}
+
+// Copies those two settings to the config file, where the controller skill reads the cap.
+export async function syncLook() {
+  const { raw, cfg } = await readConfig();
+  const now = agentSettings(cfg);
+  if (!now.inLook || (cfg.agent?.maxParallel === now.cap && (cfg.agent?.acceptTrust === true) === now.trust)) return;
+  await writeConfig({ ...cfg, agent: { ...cfg.agent, maxParallel: now.cap, acceptTrust: now.trust } }, raw);
 }
 
 // The repos that wt knows: [{ name, path, wt: true }].

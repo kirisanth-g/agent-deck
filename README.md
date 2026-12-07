@@ -26,6 +26,8 @@ Controller (a Claude session)  ->  queue file  ->  Queue panel  ->  you approve 
 
 A Ctrl/Cmd-click on a ticket address (`.../browse/ABC-123`) in a terminal shows the proposal, when agent-deck has one for that ticket. Any other ticket opens in the browser as before.
 
+Each ticket in progress shows the state of its session: **needs you**, **done** or working, with the time since it changed. The tickets that need you are first.
+
 **Resume** shows on a ticket in progress whose session stopped, for example after the computer restarts. It starts Claude Code again in the ticket's space with the conversation that last ran in its worktree, and it makes the space again when the space is closed. The session then waits for your next message. **Resume all** does this for every stopped ticket.
 
 The command palette has four entries: **agent-deck: Find next work**, **agent-deck: Ticket details of this space**, **agent-deck: Resume stopped sessions** and **agent-deck: Settings**.
@@ -68,13 +70,15 @@ agent-deck reads `~/.config/agent-deck/config.json`. Start from `config.example.
 
 The **agent-deck settings** row in the sidebar, above Herdr's Settings row, opens a dialog that edits this file. Herdr's own Settings window has no place for a mod, so agent-deck has its own.
 
+Herdr's Settings window does show the options of a layout, as switches and choices. `install.sh` adds two to the `deck` layout: **agent-deck: sessions at once** and **agent-deck: answer the trust screen**, under **Look**. While that layout is shown, these two hold the values, and agent-deck copies them to `agent.maxParallel` and `agent.acceptTrust` in the file.
+
 | Key | Use |
 | --- | --- |
 | `tracker.candidateJql` | The search the controller runs for candidate tickets. |
 | `repos.add`, `repos.hide` | Repo folders to add to the Repos list, and repo names to hide. |
 | `controller.folder` | The folder the controller session starts in. Default: your home folder. |
 | `agent.task` | The first message of a ticket session. `{ticket}` is the ticket key. Default: `/ticket-start {ticket}`. agent-deck adds a note that the worktrees exist, so the session does not make them again. |
-| `agent.maxParallel` | The cap on ticket sessions that run at once. Default: 3. |
+| `agent.maxParallel` | The cap on ticket sessions that run at once, 1 to 6. Default: 3. |
 | `agent.acceptTrust` | `true`: answer "Yes" on Claude Code's trust screen for a worktree that agent-deck just made. Default: off. |
 
 Claude Code asks whether you trust a new git folder that carries its own pre-approved permissions, and a worktree with a copied `.claude/settings.local.json` is one. With `agent.acceptTrust` off, go to the ticket's space and answer the question. Turn it on only when every repo in the list is yours: you no longer see what the folder pre-approves.

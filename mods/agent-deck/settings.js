@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, theme, props, closeOverlay, notify, pickFolder, home, checking } from "herdr";
-import { readConfig, writeConfig, wtRepos, expand } from "./lib.js";
+import { readConfig, writeConfig, wtRepos, expand, agentSettings } from "./lib.js";
 import { button, message } from "./queue.js";
 
 // The text settings: where each lives in the config, and what the dialog says about it.
@@ -13,7 +13,6 @@ const FIELDS = [
   { id: "task", at: ["agent", "task"], title: "First message of a ticket session", help: "{ticket} is the ticket key. Empty: /ticket-start {ticket}.", placeholder: "/ticket-start {ticket}" },
 ];
 
-const DEFAULT_CAP = 3;
 const tilde = (path) => (path.startsWith(home()) ? `~${path.slice(home().length)}` : path);
 
 export class Settings {
@@ -114,8 +113,7 @@ export class Settings {
       .child(Input.new(this.inputs[field.id]).h(30).px(8).items_center().rounded(6).border(1).border_color(t.input).bg(t.background).text_color(t.foreground))
       .child(help(field.help));
 
-    const cap = this.get(["agent", "maxParallel"]) ?? DEFAULT_CAP;
-    const trust = this.get(["agent", "acceptTrust"]) === true;
+    const { cap, trust, inLook } = agentSettings(this.cfg);
     const added = (this.cfg.repos?.add ?? []).map((entry) => ({ entry, path: expand(entry) }));
     const hidden = this.cfg.repos?.hide ?? [];
     const all = [
@@ -149,16 +147,21 @@ export class Settings {
         .child(text(FIELDS[1]))
         .child(section("Ticket sessions"))
         .child(text(FIELDS[2]))
-        .child(h_flex().gap(8).items_center()
+        .when(inLook, (el) => el.child(h_flex().gap(8).items_center()
+          .child(v_flex().flex_1().gap(2)
+            .child(div().text_color(t.foreground).child(`Sessions at once: ${cap}. Answer the trust screen: ${trust ? "on" : "off"}.`))
+            .child(help("These two are in Herdr's Settings, under Look, on the card of this layout.")))
+          .child(button(t, "open-look", "Open Settings", false, () => { run("app.settings"); }))))
+        .when(!inLook, (el) => el.child(h_flex().gap(8).items_center()
           .child(div().flex_1().text_color(t.foreground).child("Sessions at once"))
           .child(button(t, "cap-less", "−", false, (cx) => { if (cap > 1) this.set(["agent", "maxParallel"], cap - 1, cx); }))
           .child(div().w(24).text_color(t.foreground).child(String(cap)))
-          .child(button(t, "cap-more", "+", false, (cx) => this.set(["agent", "maxParallel"], cap + 1, cx))))
-        .child(h_flex().gap(8).items_center()
+          .child(button(t, "cap-more", "+", false, (cx) => this.set(["agent", "maxParallel"], cap + 1, cx)))))
+        .when(!inLook, (el) => el.child(h_flex().gap(8).items_center()
           .child(v_flex().flex_1().gap(2)
             .child(div().text_color(t.foreground).child("Answer the trust screen"))
             .child(help("Answer Yes on Claude Code's trust screen for a worktree that agent-deck just made. You no longer see what the folder pre-approves.")))
-          .child(toggle("trust", trust, (cx) => this.set(["agent", "acceptTrust"], !trust, cx))))
+          .child(toggle("trust", trust, (cx) => this.set(["agent", "acceptTrust"], !trust, cx)))))
         .child(h_flex().pt(6).items_center().justify_between()
           .child(div().font_semibold().text_color(t.foreground).child("Repos"))
           .child(button(t, "repo-add", "Add a repo folder", false, (cx) => this.addRepo(cx))))

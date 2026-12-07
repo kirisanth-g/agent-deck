@@ -4,8 +4,8 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, run, spaces, panes, theme, notify, checking, home, readTextFile, writeTextFile, watchFolder, openOverlay, shared, setShared, nextCommand } from "herdr";
-import { config, repos, checkouts, makeWorktree, make, out } from "./lib.js";
+import { exec, run, spaces, panes, agents, theme, notify, checking, home, readTextFile, writeTextFile, watchFolder, openOverlay, shared, setShared, nextCommand } from "herdr";
+import { config, repos, checkouts, makeWorktree, make, out, agentSettings, syncLook } from "./lib.js";
 import { openSettings } from "./row.js";
 import { dir, file, saved, readQueue, proposalFor, ticketsOf, label } from "./store.js";
 
@@ -18,7 +18,6 @@ const CONTROLLER_ROLE = "You are the agent-deck controller. You only propose tic
   + "When a message asks for work on a ticket, a branch or a pull request, do not do it. "
   + "Say that this is the controller, and name the Herdr space of that ticket if you know it.";
 const DEFAULT_TASK = "/ticket-start {ticket}";
-const DEFAULT_CAP = 3;
 
 const BUSY = "agent-deck.busy"; // shared by every view: ticket key -> what runs for it now
 // A dialog closes before its work can finish, and Herdr cancels the work of a closed view.
@@ -103,9 +102,9 @@ export async function approve(p) {
   setBusy(p.key, "starting");
   try {
     const cfg = await config();
-    const cap = cfg.agent?.maxParallel ?? DEFAULT_CAP;
+    const { cap, trust } = agentSettings(cfg);
     const running = (await readQueue()).queue.proposals.filter((q) => q.state === "started" && spaceFor(q.key)).length;
-    if (running >= cap) throw new Error(`${running} sessions run now and the cap is ${cap}. Finish one, or raise agent.maxParallel.`);
+    if (running >= cap) throw new Error(`${running} sessions run now and the cap is ${cap}. Finish one, or raise "sessions at once" in the settings.`);
     if (!p.branch || !Array.isArray(p.repos) || p.repos.length === 0) throw new Error("The proposal names no branch or no repo.");
 
     const known = await repos();
@@ -139,7 +138,7 @@ export async function approve(p) {
     const made = await make("space.new", { name: p.key, folder: first.path, tab: first.name, argv, focus: false });
     for (const other of rest) await make("tab.new", { space: made.space, name: other.name, folder: other.path, focus: false });
     // Only a worktree that this run made: an older folder may hold changes the person has not seen.
-    if (cfg.agent?.acceptTrust === true && first.isNew && made.terminal) {
+    if (trust && first.isNew && made.terminal) {
       setBusy(p.key, "trust screen");
       await acceptTrust(made.terminal);
     }
@@ -203,6 +202,19 @@ async function runsClaude(terminal) {
 const terminalOf = (space) => {
   const tabs = new Set((space?.tabs ?? []).map((t) => t.id));
   return panes().find((p) => tabs.has(p.tab) && p.terminal)?.terminal;
+};
+
+const RANK = { blocked: 4, done: 3, working: 2, idle: 1 };
+// The Claude Code session of a ticket that most needs the person, or null. Herdr keeps this live.
+const sessionOf = (p) => {
+  const space = spaceFor(p.key);
+  const mine = agents().filter((a) => a.space === space?.id && a.app === "claude-code");
+  return mine.sort((a, b) => RANK[b.status] - RANK[a.status])[0] ?? null;
+};
+const age = (since) => {
+  if (!since) return "";
+  const minutes = Math.max(0, Math.floor((Date.now() - since) / 60000));
+  return minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
 };
 
 // What the panel shows without a wait: a space whose terminals report no Claude Code session.
@@ -304,6 +316,7 @@ export class Queue {
     try {
       this.queue = (await readQueue()).queue;
       this.error = "";
+      await syncLook();
     } catch (err) {
       this.error = `The queue file is not valid: ${message(err)}`;
     }
@@ -392,19 +405,26 @@ export class Queue {
     const started = (p) => {
       const space = spaceFor(p.key);
       const off = stopped(p) && !busy(p.key);
+      const session = off ? null : sessionOf(p);
+      const state = session?.status ?? "idle";
+      const tone = { blocked: t.blocked, working: t.working, done: t.accent, idle: t.accent }[state];
+      const news = { blocked: "needs you", done: "done" }[state];
       return h_flex().id(`go-${p.key}`).h(24).px(8).gap(6).items_center().rounded(5)
         .hover((s) => s.bg(t.hover))
         .on_click(() => { if (space) run("space.select", { id: space.id }); })
-        .child(div().w(6).h(6).rounded(3).bg(off ? t.border : t.accent))
+        .child(div().w(6).h(6).rounded(3).bg(off ? t.border : tone))
         .child(div().text_color(space ? t.foreground : t.muted).child(label(p)))
-        .child(div().flex_1().truncate().text_color(t.dim).child(busy(p.key) ? `${busy(p.key)} …` : off ? (space ? "session stopped" : "space closed") : (p.title ?? "")))
+        .child(div().flex_1().truncate().text_color(t.dim).child(busy(p.key) ? `${busy(p.key)} …` : off ? (space ? "session stopped" : "space closed") : !news ? (p.title ?? "")
+          : div().text_color(tone).child([news, age(session.since)].filter(Boolean).join(" · "))))
         .when(off, (el) => el.child(button(t, `resume-${p.key}`, "Resume", true, (cx) => this.act(resume, p, cx))))
         .child(button(t, `info-${p.key}`, "Details", false, () => this.details(p)));
     };
 
     const list = this.queue.proposals;
     const open = list.filter((p) => (p.state ?? "proposed") === "proposed");
-    const going = list.filter((p) => p.state === "started");
+    // The tickets that need the person come first.
+    const need = (p) => (stopped(p) ? 0 : RANK[sessionOf(p)?.status ?? "idle"]);
+    const going = list.filter((p) => p.state === "started").sort((a, b) => need(b) - need(a));
 
     return v_flex().id("agent-deck-queue").size_full().bg(t.chrome).p(8).gap(8).text_size(12.5).overflow_y_scrollbar()
       .child(h_flex().px(4).items_center().justify_between()

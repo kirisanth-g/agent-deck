@@ -53,6 +53,30 @@ if side is not None and not find(doc, "agent-deck-link"):
     at = next((i for i, c in enumerate(side["children"]) if c.get("id") == "sidebar-footer"), len(side["children"]))
     side["children"].insert(at, {"id": "agent-deck-link", "type": "block", "content": {"mod": "agent-deck", "props": {"view": "link"}}, "size": {"px": 34}})
     added.append("link")
+# Herdr's Settings window shows a layout's options under Look. It has switches and choices only,
+# so the two agent-deck settings of those kinds go there. They start from the config file.
+import os
+try:
+    with open(os.path.expanduser("~/.config/agent-deck/config.json")) as f:
+        agent = json.load(f).get("agent", {})
+except (OSError, ValueError):
+    agent = {}
+options = doc.setdefault("options", {})
+if "agent_deck_sessions" not in options:
+    options["agent_deck_sessions"] = {
+        "kind": "choice", "label": "agent-deck: sessions at once",
+        "description": "The most ticket sessions that run at one time.",
+        "default": str(min(6, max(1, int(agent.get("maxParallel", 3))))),
+        "choices": [{"value": str(n), "label": str(n)} for n in range(1, 7)],
+    }
+    added.append("sessions option")
+if "agent_deck_trust" not in options:
+    options["agent_deck_trust"] = {
+        "kind": "switch", "label": "agent-deck: answer the trust screen",
+        "description": "Answer Yes on Claude Code's trust screen for a worktree that agent-deck just made.",
+        "default": agent.get("acceptTrust") is True,
+    }
+    added.append("trust option")
 if added:
     with open(path, "w") as f:
         json.dump(doc, f, indent=2, ensure_ascii=False)
