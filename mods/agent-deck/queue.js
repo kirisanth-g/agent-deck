@@ -23,7 +23,7 @@ const DEFAULT_CAP = 3;
 const BUSY = "agent-deck.busy"; // shared by every view: ticket key -> what runs for it now
 // A dialog closes before its work can finish, and Herdr cancels the work of a closed view.
 // So a dialog leaves a request here, and the Queue view, which stays open, does the work.
-const REQUEST = "agent-deck.request"; // { key, action: "approve" | "skip" | "split" | "finish" } or null
+const REQUEST = "agent-deck.request"; // { key, action: "approve" | "skip" | "split" | "finish" | "resume" } or null
 
 export function request(key, action) {
   setShared(REQUEST, { key, action });
@@ -192,6 +192,70 @@ export async function finish(p) {
   setBusy(p.key, null);
 }
 
+const quote = (text) => `'${String(text).replaceAll("'", `'\\''`)}'`;
+
+// True when Claude Code runs in the terminal. A session on the trust screen reports no status,
+// so the test is the program in front, not the status.
+async function runsClaude(terminal) {
+  try { return JSON.parse(out(await exec("hc", ["get", terminal]))).foreground?.name === "claude"; } catch { return false; }
+}
+
+const terminalOf = (space) => {
+  const tabs = new Set((space?.tabs ?? []).map((t) => t.id));
+  return panes().find((p) => tabs.has(p.tab) && p.terminal)?.terminal;
+};
+
+// What the panel shows without a wait: a space whose terminals report no Claude Code session.
+export const stopped = (p) => {
+  const space = spaceFor(p.key);
+  const tabs = new Set((space?.tabs ?? []).map((t) => t.id));
+  return !space || !panes().some((pane) => tabs.has(pane.tab) && pane.app === "claude-code");
+};
+
+// The id of the newest Claude Code conversation that ran in a folder, or null.
+// The worktrees of one repo can share a project folder, so the folder inside each file decides.
+async function lastSession(path) {
+  const project = `${home()}/.claude/projects/${path.replace(/[^A-Za-z0-9]/g, "-")}`;
+  const find = 'for f in $(ls -t "$2"/*.jsonl 2>/dev/null); do if grep -q -F -- "$1" "$f"; then echo "$f"; break; fi; done';
+  const r = await exec("sh", ["-c", find, "sh", `"cwd":"${path}"`, project], { timeout: 60000 });
+  return out(r).match(/([0-9a-f-]{36})\.jsonl$/)?.[1] ?? null;
+}
+
+// Starts the session of a ticket again, with its conversation, after a restart ended it.
+// It uses the space when the space is still open, and makes the space again when it is not.
+export async function resume(p) {
+  if (busy(p.key)) return;
+  setBusy(p.key, "resuming");
+  try {
+    const known = await repos();
+    const places = [];
+    for (const name of p.repos ?? []) {
+      const repo = known.find((r) => r.name === name);
+      const at = repo && (await checkouts(repo)).find((c) => !c.main && c.path.endsWith(`.worktrees/${p.branch}`));
+      if (at) places.push({ name, path: at.path });
+    }
+    if (places.length === 0) throw new Error("No worktree of this ticket is left. Finish it to take it off the list.");
+    const [first, ...rest] = places;
+    const id = await lastSession(first.path);
+    if (!id) throw new Error(`No saved conversation ran in ${first.path}.`);
+    const argv = ["claude", "--resume", id, ...(rest.length ? ["--add-dir", ...rest.map((r) => r.path)] : [])];
+
+    const space = spaceFor(p.key);
+    const terminal = terminalOf(space);
+    if (space && terminal) {
+      if (await runsClaude(terminal)) throw new Error("A Claude Code session runs in this space already.");
+      await exec("hc", ["send", terminal, `cd ${quote(first.path)} && ${argv.map(quote).join(" ")}`]);
+    } else {
+      const made = await make("space.new", { name: p.key, folder: first.path, tab: first.name, argv, focus: false });
+      for (const other of rest) await make("tab.new", { space: made.space, name: other.name, folder: other.path, focus: false });
+    }
+    notify({ title: `${label(p)} resumed`, body: "The session waits for your next message.", level: "success" });
+  } catch (err) {
+    notify({ title: `${label(p)} did not resume`, body: message(err), level: "error" });
+  }
+  setBusy(p.key, null);
+}
+
 export async function skip(p) {
   try { await mark(p.key, "skipped"); } catch (err) { notify({ title: "Skip failed", body: message(err), level: "error" }); }
 }
@@ -219,6 +283,7 @@ export class Queue {
         if (command.endsWith("find-next")) this.findNext(cx);
         if (command.endsWith("ticket")) this.ticket();
         if (command.endsWith("settings")) openSettings();
+        if (command.endsWith("resume")) this.resumeAll(cx);
         this.serve(cx);
       }
     });
@@ -249,10 +314,11 @@ export class Queue {
     cx.spawn(async (cx) => {
       try {
         const space = spaces().find((s) => s.named && s.name === CONTROLLER);
-        const tabs = new Set((space?.tabs ?? []).map((t) => t.id));
-        const terminal = panes().find((p) => tabs.has(p.tab) && p.terminal)?.terminal;
+        const terminal = terminalOf(space);
         if (space && terminal) {
-          await exec("hc", ["send", terminal, "/deck-next"]);
+          // After a restart the space is open but its terminal is a shell: start the controller there.
+          const start = `claude /deck-next --append-system-prompt ${quote(CONTROLLER_ROLE)}`;
+          await exec("hc", ["send", terminal, (await runsClaude(terminal)) ? "/deck-next" : start]);
           run("space.select", { id: space.id });
         } else {
           const cfg = await config();
@@ -272,11 +338,20 @@ export class Queue {
     if (!asked) return;
     setShared(REQUEST, null);
     const p = this.queue.proposals.find((q) => q.key === asked.key);
-    if (p) this.act({ skip, split, finish }[asked.action] ?? approve, p, cx);
+    if (p) this.act({ skip, split, finish, resume }[asked.action] ?? approve, p, cx);
   }
 
   act(what, p, cx) {
     cx.spawn(async (cx) => { await what(p); await this.read(); cx.notify(); });
+  }
+
+  // One at a time: each resume reads the repos and the saved conversations.
+  resumeAll(cx) {
+    cx.spawn(async (cx) => {
+      for (const p of this.queue.proposals.filter((q) => q.state === "started" && stopped(q))) await resume(p);
+      await this.read();
+      cx.notify();
+    });
   }
 
   details(p) {
@@ -316,12 +391,14 @@ export class Queue {
 
     const started = (p) => {
       const space = spaceFor(p.key);
+      const off = stopped(p) && !busy(p.key);
       return h_flex().id(`go-${p.key}`).h(24).px(8).gap(6).items_center().rounded(5)
         .hover((s) => s.bg(t.hover))
         .on_click(() => { if (space) run("space.select", { id: space.id }); })
-        .child(div().w(6).h(6).rounded(3).bg(space ? t.accent : t.border))
+        .child(div().w(6).h(6).rounded(3).bg(off ? t.border : t.accent))
         .child(div().text_color(space ? t.foreground : t.muted).child(label(p)))
-        .child(div().flex_1().truncate().text_color(t.dim).child(busy(p.key) ? `${busy(p.key)} …` : space ? (p.title ?? "") : "space closed"))
+        .child(div().flex_1().truncate().text_color(t.dim).child(busy(p.key) ? `${busy(p.key)} …` : off ? (space ? "session stopped" : "space closed") : (p.title ?? "")))
+        .when(off, (el) => el.child(button(t, `resume-${p.key}`, "Resume", true, (cx) => this.act(resume, p, cx))))
         .child(button(t, `info-${p.key}`, "Details", false, () => this.details(p)));
     };
 
@@ -336,6 +413,10 @@ export class Queue {
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
       .when(!this.error && open.length === 0, (el) => el.child(div().px(4).text_color(t.dim).child("No proposals. Press Find next work.")))
       .children(open.map(proposed))
-      .when(going.length > 0, (el) => el.child(div().px(4).pt(4).text_color(t.muted).child("In progress")).children(going.map(started)));
+      .when(going.length > 0, (el) => el
+        .child(h_flex().px(4).pt(4).items_center().justify_between()
+          .child(div().text_color(t.muted).child("In progress"))
+          .when(going.filter(stopped).length > 1, (row) => row.child(button(t, "resume-all", "Resume all", false, (cx) => this.resumeAll(cx)))))
+        .children(going.map(started)));
   }
 }

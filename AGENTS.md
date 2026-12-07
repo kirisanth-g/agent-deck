@@ -83,6 +83,7 @@ Each of these cost time once. Keep them in mind.
 - **The controller obeys any message typed into it.** It starts in a folder above the repos, so it can reach all of them. `CONTROLLER_ROLE` in `queue.js` limits it to proposals. Keep that text and the rules in the skill in step.
 - **A bundle is one proposal with a `tickets` list.** Its `key` and `branch` are those of the first ticket, so the space, the busy label and the queue state need no second case. Read the tickets with `ticketsOf()`.
 - **Herdr loads `link.js` for a link click, with no view.** The name is fixed. It imports only `herdr` and `store.js`; keep view code out of both.
+- **A restart ends every session, and Herdr brings back the spaces with plain shells.** `resume()` starts Claude Code again with `--resume <id>`. Do not use `--continue`: the worktrees of one repo can share a Claude Code project folder, so "the newest conversation" can belong to another ticket. `lastSession()` picks by the folder inside each file.
 - **`wt rm` forces.** `finish()` checks each worktree for changes that are not committed before it closes or removes anything. Keep that check first.
 - **`writeTextFile` needs the snapshot.** Pass the text you last read as `expected`. The write fails if the file changed, which protects the controller's writes.
 

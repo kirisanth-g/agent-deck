@@ -26,7 +26,9 @@ Controller (a Claude session)  ->  queue file  ->  Queue panel  ->  you approve 
 
 A Ctrl/Cmd-click on a ticket address (`.../browse/ABC-123`) in a terminal shows the proposal, when agent-deck has one for that ticket. Any other ticket opens in the browser as before.
 
-The command palette has three entries: **agent-deck: Find next work**, **agent-deck: Ticket details of this space** and **agent-deck: Settings**.
+**Resume** shows on a ticket in progress whose session stopped, for example after the computer restarts. It starts Claude Code again in the ticket's space with the conversation that last ran in its worktree, and it makes the space again when the space is closed. The session then waits for your next message. **Resume all** does this for every stopped ticket.
+
+The command palette has four entries: **agent-deck: Find next work**, **agent-deck: Ticket details of this space**, **agent-deck: Resume stopped sessions** and **agent-deck: Settings**.
 
 **Repos** lists your repos and their worktrees. The repos are the ones registered with [`wt`](#requirements), plus `repos.add` and minus `repos.hide` from the config file.
 
