@@ -7,6 +7,8 @@ import { theme, openOverlay } from "herdr";
 
 export const openSettings = () => openOverlay({ mod: "agent-deck", props: { view: "settings" }, kind: "dialog", width: 640, height: 600 });
 
+export const openRestore = () => openOverlay({ mod: "agent-deck", props: { view: "restore" }, kind: "dialog", width: 640, height: 460 });
+
 export class Link {
   init(_cx) {}
 

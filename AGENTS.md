@@ -23,6 +23,8 @@ mods/agent-deck/
   link.js       the link handler: a click on a ticket address shows its proposal
   detail.js     one proposal, as a dialog
   settings.js   the config file, as a dialog
+  restore.js    the search for saved conversations, as a dialog
+  sessions.py   finds saved Claude Code conversations, and joins one that is in two files
   mod.json
 skills/deck-next/SKILL.md   the controller skill, and the queue file format
 install.sh                  links the mod and the skill, adds the blocks to a layout
@@ -36,6 +38,8 @@ Files outside the repo that the code reads or writes:
 | `~/.config/agent-deck/config.json` | The person's settings. The Settings view writes it. |
 | `~/.config/herdr-app/data/agent-deck/queue.json` | The queue. The controller writes it; the Queue view sets `state`. |
 | `~/.config/herdr-app/data/agent-deck/tickets/<key>.json` | The proposal of a started ticket. Approve writes it; the Detail view reads it when the queue has no entry. |
+| `~/.claude/projects/*/<id>.jsonl` | The saved conversations of Claude Code. `sessions.py` reads them, and writes one when it joins two files. |
+| `~/.claude/backups/agent-deck/<id>/` | A copy of each file from before a join. |
 | `~/.config/herdr-app/layouts/deck.json` | The personal layout that holds the blocks. `install.sh` makes it. |
 
 ## Before you change the mod
@@ -83,6 +87,8 @@ Each of these cost time once. Keep them in mind.
 - **The controller obeys any message typed into it.** It starts in a folder above the repos, so it can reach all of them. `CONTROLLER_ROLE` in `queue.js` limits it to proposals. Keep that text and the rules in the skill in step.
 - **A bundle is one proposal with a `tickets` list.** Its `key` and `branch` are those of the first ticket, so the space, the busy label and the queue state need no second case. Read the tickets with `ticketsOf()`.
 - **Herdr loads `link.js` for a link click, with no view.** The name is fixed. It imports only `herdr` and `store.js`; keep view code out of both.
+- **One conversation can be in two files.** Claude Code names the project folder after the folder the session started in. `wt` makes that folder a link to the main repo's folder, and `wt rm` removes the link. A session that still runs then writes to a new, real folder under the same id. `sessions.py ready` joins the parts, and `resume()` and `bringBack()` both call it before `claude --resume`. It does not change a conversation that a running `claude --resume <id>` process has open.
+- **A queue entry that was brought back has `session` and `folder`.** `resume()` uses them when no worktree of the entry is left. The controller skill does not write these two fields.
 - **A restart ends every session, and Herdr brings back the spaces with plain shells.** `resume()` starts Claude Code again with `--resume <id>`. Do not use `--continue`: the worktrees of one repo can share a Claude Code project folder, so "the newest conversation" can belong to another ticket. `lastSession()` picks by the folder inside each file.
 - **Two settings have two homes.** A layout that declares `agent_deck_sessions` and `agent_deck_trust` holds them, and `syncLook()` copies them to the config file for the controller skill. Read them with `agentSettings()`, never from the config alone.
 - **Herdr draws a view again when its live data changes.** `agents()`, `panes()`, `spaces()` and `layoutOptions()` need no timer. The Queue timer is for the queue file and for the ages on the rows.

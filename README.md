@@ -30,7 +30,11 @@ Each ticket in progress shows the state of its session: **needs you**, **done** 
 
 **Resume** shows on a ticket in progress whose session stopped, for example after the computer restarts. It starts Claude Code again in the ticket's space with the conversation that last ran in its worktree, and it makes the space again when the space is closed. The session then waits for your next message. **Resume all** does this for every stopped ticket.
 
-The command palette has four entries: **agent-deck: Find next work**, **agent-deck: Ticket details of this space**, **agent-deck: Resume stopped sessions** and **agent-deck: Settings**.
+**Bring back** is for a ticket that is no longer in the queue, for example one whose space you closed. Type one ticket key or more. agent-deck finds the saved Claude Code conversations that ran on a branch or in a folder named after each ticket. **Bring back** on a conversation puts the ticket in progress again and starts the session with that conversation. The session opens in the newest folder of the conversation that is still a checkout, or in the main checkout when the worktree is gone. One conversation that did two tickets comes back as one entry.
+
+A conversation can be in two files: this happens when its worktree is removed while the session runs. Bring back and Resume join the files first, and keep a copy of each in `~/.claude/backups/agent-deck/`.
+
+The command palette has five entries: **agent-deck: Find next work**, **agent-deck: Ticket details of this space**, **agent-deck: Resume stopped sessions**, **agent-deck: Bring back a session** and **agent-deck: Settings**.
 
 **Repos** lists your repos and their worktrees. The repos are the ones registered with [`wt`](#requirements), plus `repos.add` and minus `repos.hide` from the config file.
 
@@ -93,6 +97,7 @@ The queue file is `~/.config/herdr-app/data/agent-deck/queue.json`. `skills/deck
 - [Herdr desktop app](https://github.com/herdrdev/herdr-app) and herdr-core (`hc`)
 - [Claude Code](https://claude.com/claude-code)
 - `gh`, authenticated
+- `python3`
 - `wt`, a git worktree tool that registers repos (`wt repo ls`) and creates worktrees (`wt new`)
 
 ## License

@@ -4,9 +4,9 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, run, spaces, panes, agents, theme, notify, checking, home, readTextFile, writeTextFile, watchFolder, openOverlay, shared, setShared, nextCommand } from "herdr";
+import { exec, run, spaces, panes, agents, theme, notify, checking, home, appHome, readTextFile, writeTextFile, watchFolder, openOverlay, shared, setShared, nextCommand } from "herdr";
 import { config, repos, checkouts, makeWorktree, make, out, agentSettings, syncLook } from "./lib.js";
-import { openSettings } from "./row.js";
+import { openSettings, openRestore } from "./row.js";
 import { dir, file, saved, readQueue, proposalFor, ticketsOf, label } from "./store.js";
 
 export { dir, readQueue, proposalFor, ticketsOf, label };
@@ -22,10 +22,11 @@ const DEFAULT_TASK = "/ticket-start {ticket}";
 const BUSY = "agent-deck.busy"; // shared by every view: ticket key -> what runs for it now
 // A dialog closes before its work can finish, and Herdr cancels the work of a closed view.
 // So a dialog leaves a request here, and the Queue view, which stays open, does the work.
-const REQUEST = "agent-deck.request"; // { key, action: "approve" | "skip" | "split" | "finish" | "resume" } or null
+// "restore" also carries a job: { keys, session }, a conversation that the Restore dialog found.
+const REQUEST = "agent-deck.request"; // { key, action: "approve" | "skip" | "split" | "finish" | "resume" | "restore", job? } or null
 
-export function request(key, action) {
-  setShared(REQUEST, { key, action });
+export function request(key, action, job) {
+  setShared(REQUEST, { key, action, job });
   run("agent-deck.request");
 }
 
@@ -233,6 +234,36 @@ async function lastSession(path) {
   return out(r).match(/([0-9a-f-]{36})\.jsonl$/)?.[1] ?? null;
 }
 
+// The script that reads the saved conversations of Claude Code.
+export const script = () => `${appHome()}/mods/agent-deck/sessions.py`;
+
+// Puts the whole conversation where `claude --resume` in this folder reads it.
+// A worktree that is removed while its session runs leaves the conversation in two files.
+async function ready(id, folder) {
+  const r = await exec("python3", [script(), "ready", id, folder], { timeout: 120000 });
+  let done = {};
+  try { done = JSON.parse(out(r) || "{}"); } catch { /* the error below covers it */ }
+  if (r.code !== 0 || done.error) throw new Error(done.error || (r.stderr ?? "").trim() || "The saved conversation was not made ready.");
+}
+
+// Starts a conversation again: in the space of the ticket when it is open, or else in a new space.
+async function open(p, places, id) {
+  const [first, ...rest] = places;
+  const argv = ["claude", "--resume", id, ...(rest.length ? ["--add-dir", ...rest.map((r) => r.path)] : [])];
+  const space = spaceFor(p.key);
+  const terminal = terminalOf(space);
+  if (space && terminal) {
+    if (await runsClaude(terminal)) throw new Error("A Claude Code session runs in this space already.");
+    await ready(id, first.path);
+    await exec("hc", ["send", terminal, `cd ${quote(first.path)} && ${argv.map(quote).join(" ")}`]);
+    return space.id;
+  }
+  await ready(id, first.path);
+  const made = await make("space.new", { name: p.key, folder: first.path, tab: first.name, argv, focus: false });
+  for (const other of rest) await make("tab.new", { space: made.space, name: other.name, folder: other.path, focus: false });
+  return made.space;
+}
+
 // Starts the session of a ticket again, with its conversation, after a restart ended it.
 // It uses the space when the space is still open, and makes the space again when it is not.
 export async function resume(p) {
@@ -246,26 +277,63 @@ export async function resume(p) {
       const at = repo && (await checkouts(repo)).find((c) => !c.main && c.path.endsWith(`.worktrees/${p.branch}`));
       if (at) places.push({ name, path: at.path });
     }
-    if (places.length === 0) throw new Error("No worktree of this ticket is left. Finish it to take it off the list.");
-    const [first, ...rest] = places;
-    const id = await lastSession(first.path);
-    if (!id) throw new Error(`No saved conversation ran in ${first.path}.`);
-    const argv = ["claude", "--resume", id, ...(rest.length ? ["--add-dir", ...rest.map((r) => r.path)] : [])];
-
-    const space = spaceFor(p.key);
-    const terminal = terminalOf(space);
-    if (space && terminal) {
-      if (await runsClaude(terminal)) throw new Error("A Claude Code session runs in this space already.");
-      await exec("hc", ["send", terminal, `cd ${quote(first.path)} && ${argv.map(quote).join(" ")}`]);
-    } else {
-      const made = await make("space.new", { name: p.key, folder: first.path, tab: first.name, argv, focus: false });
-      for (const other of rest) await make("tab.new", { space: made.space, name: other.name, folder: other.path, focus: false });
+    // An entry that was brought back names its conversation and the folder it opens in.
+    if (places.length === 0 && p.session && p.folder && (await exec("test", ["-d", p.folder])).code === 0) {
+      places.push({ name: p.repos?.[0] ?? "session", path: p.folder });
     }
+    if (places.length === 0) throw new Error("No worktree of this ticket is left. Finish it to take it off the list.");
+    const id = p.session ?? (await lastSession(places[0].path));
+    if (!id) throw new Error(`No saved conversation ran in ${places[0].path}.`);
+    await open(p, places, id);
     notify({ title: `${label(p)} resumed`, body: "The session waits for your next message.", level: "success" });
   } catch (err) {
     notify({ title: `${label(p)} did not resume`, body: message(err), level: "error" });
   }
   setBusy(p.key, null);
+}
+
+// Puts a conversation that the Restore dialog found back in progress: a queue entry and a space.
+// One conversation can hold two or more tickets. The entry is then a bundle, under the first key.
+export async function bringBack(job) {
+  const { keys, session } = job;
+  const [key] = keys;
+  if (busy(key)) return;
+  setBusy(key, "bringing back");
+  try {
+    const { raw, queue } = await readQueue();
+    const taken = queue.proposals.find((q) => q.state === "started" && ticketsOf(q).some((tk) => keys.includes(tk.key)));
+    if (taken) throw new Error(`${label(taken)} is in progress already. Use Resume on its row.`);
+    if (!session.folder) throw new Error("No folder of this conversation is left.");
+
+    const old = [];
+    for (const k of keys) {
+      const text = await readTextFile(saved(k));
+      old.push(text === null ? {} : JSON.parse(text));
+    }
+    // The queue holds no tracker address of its own, so a ticket address comes from another entry.
+    const like = queue.proposals.find((q) => typeof q.url === "string" && q.url.includes(`/browse/${q.key}`));
+    const tickets = keys.map((k, i) => ({
+      key: k,
+      title: old[i].title ?? (i === 0 ? session.title : ""),
+      url: old[i].url ?? like?.url.replace(`/browse/${like.key}`, `/browse/${k}`),
+    }));
+    const p = {
+      key, title: tickets[0].title, url: tickets[0].url,
+      ...(tickets.length > 1 ? { tickets } : {}),
+      reason: "Brought back from a saved conversation.",
+      repos: [session.repo], branch: session.branch, size: old[0].size, details: old[0].details,
+      session: session.id, folder: session.folder, state: "started",
+    };
+    // An entry of the same key that is proposed or skipped gives way.
+    const proposals = [p, ...queue.proposals.filter((q) => !keys.includes(q.key))];
+    await writeTextFile(file(), `${JSON.stringify({ ...queue, proposals }, null, 2)}\n`, raw);
+    await save(p);
+    const space = await open(p, [{ name: session.repo, path: session.folder }], session.id);
+    notify({ title: `${label(p)} is back`, body: "The session waits for your next message.", level: "success", action: { name: "space.select", args: { id: space } } });
+  } catch (err) {
+    notify({ title: `${keys.join(", ")} did not come back`, body: message(err), level: "error" });
+  }
+  setBusy(key, null);
 }
 
 export async function skip(p) {
@@ -296,6 +364,7 @@ export class Queue {
         if (command.endsWith("ticket")) this.ticket();
         if (command.endsWith("settings")) openSettings();
         if (command.endsWith("resume")) this.resumeAll(cx);
+        if (command.endsWith("restore")) openRestore();
         this.serve(cx);
       }
     });
@@ -350,6 +419,7 @@ export class Queue {
     const asked = shared(REQUEST);
     if (!asked) return;
     setShared(REQUEST, null);
+    if (asked.action === "restore") { this.act(bringBack, asked.job, cx); return; }
     const p = this.queue.proposals.find((q) => q.key === asked.key);
     if (p) this.act({ skip, split, finish, resume }[asked.action] ?? approve, p, cx);
   }
@@ -429,7 +499,9 @@ export class Queue {
     return v_flex().id("agent-deck-queue").size_full().bg(t.chrome).p(8).gap(8).text_size(12.5).overflow_y_scrollbar()
       .child(h_flex().px(4).items_center().justify_between()
         .child(div().text_color(t.muted).child("Queue"))
-        .child(button(t, "find-next", "Find next work", false, (cx) => this.findNext(cx))))
+        .child(h_flex().gap(6)
+          .child(button(t, "restore", "Bring back", false, () => { openRestore(); }))
+          .child(button(t, "find-next", "Find next work", false, (cx) => this.findNext(cx)))))
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
       .when(!this.error && open.length === 0, (el) => el.child(div().px(4).text_color(t.dim).child("No proposals. Press Find next work.")))
       .children(open.map(proposed))
