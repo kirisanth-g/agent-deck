@@ -22,6 +22,18 @@ export async function writeConfig(cfg, raw) {
   await writeTextFile(`${home()}/${CONFIG}`, `${JSON.stringify(cfg, null, 2)}\n`, raw);
 }
 
+// The trackers the controller skill knows. `query` says what the person writes as the ticket search.
+export const TRACKERS = {
+  jira: { name: "Jira", query: "A JQL search, for example: project = ABC AND assignee = currentUser() AND sprint in openSprints() ORDER BY rank" },
+  asana: { name: "Asana", query: "Plain words that name the project, the section and the person, for example: my open tasks in the To do section of the project Web app" },
+};
+
+// The tracker of a config: { kind, query }. An older config has the Jira search as tracker.candidateJql.
+export const trackerOf = (cfg) => ({
+  kind: cfg.tracker?.kind in TRACKERS ? cfg.tracker.kind : "jira",
+  query: String(cfg.tracker?.query ?? cfg.tracker?.candidateJql ?? ""),
+});
+
 export const DEFAULT_CAP = 3;
 
 // The two settings that Herdr's Settings window can show: a layout that declares them holds them.

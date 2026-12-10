@@ -3,14 +3,14 @@
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { run, theme, props, closeOverlay, notify, pickFolder, home, checking } from "herdr";
-import { readConfig, writeConfig, wtRepos, expand, agentSettings } from "./lib.js";
+import { readConfig, writeConfig, wtRepos, expand, agentSettings, TRACKERS, trackerOf } from "./lib.js";
 import { button, message } from "./queue.js";
 
 // The text settings: where each lives in the config, and what the dialog says about it.
 const FIELDS = [
-  { id: "jql", at: ["tracker", "candidateJql"], title: "Ticket search", help: "The search the controller runs to find candidate tickets.", placeholder: "project = ABC AND assignee = currentUser() ORDER BY rank" },
+  { id: "query", at: ["tracker", "query"], title: "Ticket search", help: "The search the controller runs to find candidate tickets.", placeholder: "" },
   { id: "folder", at: ["controller", "folder"], title: "Controller folder", help: "The folder the controller session starts in. Empty: your home folder.", placeholder: "~" },
-  { id: "task", at: ["agent", "task"], title: "First message of a ticket session", help: "{ticket} is the ticket key. Empty: /ticket-start {ticket}.", placeholder: "/ticket-start {ticket}" },
+  { id: "task", at: ["agent", "task"], title: "First message of a ticket session", help: "{ticket} is the ticket key, {url} its address, {id} its id in the tracker, {title} its title. Empty: /ticket-start {ticket}.", placeholder: "/ticket-start {ticket}" },
 ];
 
 const tilde = (path) => (path.startsWith(home()) ? `~${path.slice(home().length)}` : path);
@@ -34,7 +34,7 @@ export class Settings {
     cx.spawn(async (cx) => {
       await this.load();
       this.wt = await wtRepos();
-      for (const field of FIELDS) this.inputs[field.id].set_value(String(this.get(field.at) ?? ""));
+      for (const field of FIELDS) this.inputs[field.id].set_value(this.value(field));
       cx.notify();
     });
   }
@@ -51,6 +51,9 @@ export class Settings {
   }
 
   get(at) { return at.reduce((node, key) => node?.[key], this.cfg); }
+
+  // The ticket search of an older config is in tracker.candidateJql.
+  value(field) { return field.id === "query" ? trackerOf(this.cfg).query : String(this.get(field.at) ?? ""); }
 
   // Reads the file again, applies one change, and writes it. Other keys in the file stay as they are.
   save(change, cx) {
@@ -80,8 +83,17 @@ export class Settings {
 
   saveText(field, cx) {
     const value = this.inputs[field.id].value().trim();
-    if (value === String(this.get(field.at) ?? "")) return;
-    this.set(field.at, value || undefined, cx);
+    if (value === this.value(field)) return;
+    if (field.id === "query") this.tracker({ query: value }, cx);
+    else this.set(field.at, value || undefined, cx);
+  }
+
+  // Writes the tracker in its present form: { kind, query }.
+  tracker(change, cx) {
+    this.save((cfg) => {
+      const { candidateJql: _old, ...rest } = cfg.tracker ?? {};
+      cfg.tracker = { ...rest, ...trackerOf(cfg), ...change };
+    }, cx);
   }
 
   repoList(update, cx) {
@@ -114,6 +126,7 @@ export class Settings {
       .child(help(field.help));
 
     const { cap, trust, inLook } = agentSettings(this.cfg);
+    const { kind } = trackerOf(this.cfg);
     const added = (this.cfg.repos?.add ?? []).map((entry) => ({ entry, path: expand(entry) }));
     const hidden = this.cfg.repos?.hide ?? [];
     const all = [
@@ -143,7 +156,10 @@ export class Settings {
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))
       .child(v_flex().id("agent-deck-settings-body").flex_1().gap(10).overflow_y_scrollbar()
         .child(section("Finding work"))
-        .child(text(FIELDS[0]))
+        .child(h_flex().gap(8).items_center()
+          .child(div().flex_1().text_color(t.foreground).child("Tracker"))
+          .children(Object.entries(TRACKERS).map(([id, tr]) => button(t, `tracker-${id}`, tr.name, id === kind, (cx) => { if (id !== kind) this.tracker({ kind: id }, cx); }))))
+        .child(text({ ...FIELDS[0], help: TRACKERS[kind].query }))
         .child(text(FIELDS[1]))
         .child(section("Ticket sessions"))
         .child(text(FIELDS[2]))

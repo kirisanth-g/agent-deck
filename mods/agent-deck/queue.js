@@ -53,8 +53,8 @@ export async function split(p) {
   try {
     const { raw, queue } = await readQueue();
     const single = (q, tk) => ({
-      key: tk.key, title: tk.title, url: tk.url, reason: tk.reason ?? q.reason, repos: tk.repos ?? q.repos,
-      branch: tk.key, size: tk.size ?? q.size, details: tk.details ?? q.details, state: "proposed",
+      key: tk.key, ...(tk.id ? { id: tk.id } : {}), title: tk.title, url: tk.url, reason: tk.reason ?? q.reason, repos: tk.repos ?? q.repos,
+      branch: tk.branch ?? tk.key, size: tk.size ?? q.size, details: tk.details ?? q.details, state: "proposed",
     });
     const proposals = queue.proposals.flatMap((q) => (q.key === p.key ? ticketsOf(q).map((tk) => single(q, tk)) : [q]));
     await writeTextFile(file(), `${JSON.stringify({ ...queue, proposals }, null, 2)}\n`, raw);
@@ -119,8 +119,12 @@ export async function approve(p) {
     }
 
     const [first, ...rest] = places;
-    const keys = ticketsOf(p).map((tk) => tk.key);
+    const tickets = ticketsOf(p);
+    const keys = tickets.map((tk) => tk.key);
     const bundle = keys.length > 1;
+    // A key that the controller made is not in the tracker. The session finds the ticket by its id.
+    const names = tickets.filter((tk) => tk.id)
+      .map((tk) => `${tk.key} is the short name of the tracker item ${tk.id}${tk.url ? `, at ${tk.url}` : ""}. `).join("");
     // A start skill makes its own worktree unless it is told that one exists.
     const where = `The workspace exists: do not create a worktree${bundle ? "" : " or a branch"}. `
       + `This folder is the ${first.name} worktree on branch ${p.branch}.`
@@ -133,7 +137,9 @@ export async function approve(p) {
         + `and set the base of its pull request to that branch, so the pull requests form a stack. `
         + `Open the pull request of a ticket before you start the next ticket.`
       : "";
-    const task = `${String(cfg.agent?.task ?? DEFAULT_TASK).replaceAll("{ticket}", keys.join(" "))}\n\n${where}${order}`;
+    const words = { "{ticket}": keys, "{url}": tickets.map((tk) => tk.url), "{id}": tickets.map((tk) => tk.id ?? tk.key), "{title}": [p.title] };
+    const opening = Object.entries(words).reduce((text, [word, values]) => text.replaceAll(word, values.filter(Boolean).join(" ")), String(cfg.agent?.task ?? DEFAULT_TASK));
+    const task = `${opening}\n\n${names}${where}${order}`;
     // The first message goes before --add-dir: that flag takes every word after it as a folder.
     const argv = ["claude", task, ...(rest.length ? ["--add-dir", ...rest.map((r) => r.path)] : [])];
     const made = await make("space.new", { name: p.key, folder: first.path, tab: first.name, argv, focus: false });
@@ -310,15 +316,18 @@ export async function bringBack(job) {
       const text = await readTextFile(saved(k));
       old.push(text === null ? {} : JSON.parse(text));
     }
-    // The queue holds no tracker address of its own, so a ticket address comes from another entry.
-    const like = queue.proposals.find((q) => typeof q.url === "string" && q.url.includes(`/browse/${q.key}`));
+    // The queue holds no tracker address of its own. On a tracker whose address has the key,
+    // the address of another entry gives the address of this one.
+    const like = queue.proposals.find((q) => !q.id && typeof q.url === "string" && q.url.includes(`/${q.key}`));
+    const address = (k) => (like ? `${like.url.slice(0, like.url.indexOf(`/${like.key}`))}/${k}` : undefined);
     const tickets = keys.map((k, i) => ({
       key: k,
+      ...(old[i].id ? { id: old[i].id } : {}),
       title: old[i].title ?? (i === 0 ? session.title : ""),
-      url: old[i].url ?? like?.url.replace(`/browse/${like.key}`, `/browse/${k}`),
+      url: old[i].url ?? address(k),
     }));
     const p = {
-      key, title: tickets[0].title, url: tickets[0].url,
+      key, ...(tickets[0].id ? { id: tickets[0].id } : {}), title: tickets[0].title, url: tickets[0].url,
       ...(tickets.length > 1 ? { tickets } : {}),
       reason: "Brought back from a saved conversation.",
       repos: [session.repo], branch: session.branch, size: old[0].size, details: old[0].details,

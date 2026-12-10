@@ -1,7 +1,7 @@
 {
   "tracker": {
     "kind": "jira",
-    "candidateJql": "project = ABC AND assignee = currentUser() AND sprint in openSprints() AND statusCategory = \"To Do\" ORDER BY rank"
+    "query": "project = ABC AND assignee = currentUser() AND sprint in openSprints() AND statusCategory = \"To Do\" ORDER BY rank"
   },
   "repos": {
     "add": [

@@ -10,10 +10,10 @@ The person approves a proposal in the Queue panel, and the panel then starts a s
 
 ## Steps
 
-1. **Read the config.** Read `~/.config/agent-deck/config.json`. Use `tracker.candidateJql` for the search, `agent.maxParallel` for the cap (default 3), and `repos` for the repo list. Run `wt repo ls` to see the repos that `wt` knows.
+1. **Read the config.** Read `~/.config/agent-deck/config.json`. Use `tracker.kind` for the tracker (default `jira`) and `tracker.query` for the search. An older file has the search in `tracker.candidateJql`. Use `agent.maxParallel` for the cap (default 3), and `repos` for the repo list. Run `wt repo ls` to see the repos that `wt` knows.
 2. **Read the queue.** Read `~/.config/herdr-app/data/agent-deck/queue.json` if it exists. Keep every entry whose `state` is `started` or `skipped`. Do not propose a skipped ticket again unless the person asks.
-3. **Find candidates.** Search the tracker with the candidate query. Use the tracker tools you have (for Jira, the Atlassian tools). If you have none, tell the person which access is missing and stop.
-4. **Drop work that is in flight.** For each candidate, check for a worktree on a branch named after the ticket key (`git worktree list` in each repo) and for an open pull request (`gh pr list --search <key>`). Drop the ticket if either exists. Drop it also when a `started` entry lists it in `tickets`.
+3. **Find candidates.** Search the tracker with the candidate query. The section for your tracker, below, says how. Use the tracker tools you have. If you have none, tell the person which access is missing and stop.
+4. **Drop work that is in flight.** For each candidate, check for a worktree on a branch whose name starts with the ticket key (`git worktree list` in each repo) and for an open pull request on such a branch or with the key in its title (`gh pr list --search <key>`). Drop the ticket if either exists. Drop it also when a `started` entry lists it in `tickets`.
 5. **Drop blocked work.** Read the links and the description. Drop a ticket that waits on another open ticket, a deploy or a data refresh. Say why in your reply.
 6. **Rank.** Keep the tracker's order unless a ticket unblocks other tickets; put that ticket first. Do not propose two tickets that change the same area of the same repo.
 7. **Bundle related tickets.** Put tickets in one proposal only when all of these are true: they have the same parent, they change the same files or the same small area, and one session can do them in order. A bundle holds 2 or 3 tickets. Do not bundle tickets that only share a parent, tickets in different repos, or a ticket of size `large`. When you are not sure, propose them alone.
@@ -21,6 +21,24 @@ The person approves a proposal in the Queue panel, and the panel then starts a s
 9. **Choose the repos.** For each ticket, name every repo it changes, by the names in the repo list. Put the repo with the main change first: the session starts there.
 10. **Write the queue.** Write the file in one write, with the kept entries first.
 11. **Reply.** Give a short table: ticket, why it is next, repos. Name each bundle and say why its tickets go together. Then list what you dropped and why.
+
+## Trackers
+
+### Jira (`tracker.kind` is `jira`)
+
+- The query is JQL. Run it as it is.
+- `key` is the issue key, for example `ABC-123`. `branch` is the key alone. Do not write `id`.
+- The parent of a ticket is its epic or its parent issue. A ticket is blocked when an "is blocked by" link names an open issue.
+
+### Asana (`tracker.kind` is `asana`)
+
+- The query is plain words. It names the project, the section and the person, for example "my open tasks in the To do section of the project Web app". Find those tasks with the Asana tools. Take only tasks that are not complete, in the order of the section.
+- An Asana task has no short key. Its id is a long number, the task gid. Write that number in `id`, as a string.
+- Make the `key` yourself: `AS-` and the last 4 digits of the gid, for example `AS-4821` for the gid `1209876543214821`. The same task must get the same key on every run. When two tasks in the candidates or in the queue would get the same key, use the last 6 digits for the task you found later.
+- `branch` is the key, then `-`, then 2 to 4 words of the title in lower case with `-` between them, for example `AS-4821-fix-login-redirect`. Use only letters, digits and `-`.
+- `url` is the task's address in Asana (its permalink).
+- The parent of a task is its parent task, when it is a subtask, or else its section. A task is blocked when it has a dependency that is not complete.
+- Subtasks: propose the parent task, not each subtask, unless the query asks for subtasks.
 
 ## The queue file
 
@@ -68,7 +86,8 @@ A bundle is the same entry with a `tickets` list, in the order to do them:
 - `tickets` is only for a bundle. `key`, `url` and `branch` are those of the first ticket. The session gives each later ticket its own branch and its own pull request, stacked on the one before.
 - In a bundle, `reason` says why the tickets go together, `repos` and `size` cover all of them, and `details` has the parts below for each ticket, under a heading with its key. The 250 word limit is for each ticket.
 - The person can split a bundle in the panel. Each ticket then becomes its own entry.
-- `branch` is the ticket key alone. It must not contain `/`.
+- `id` is only for a tracker with no short key, such as Asana: the tracker's own id of the ticket, as a string. Each ticket of a bundle then has its own `id` and its own `branch` in `tickets`.
+- `branch` is as the section for your tracker says. It starts with the ticket key, and it must not contain `/`.
 - `reason` is one sentence. The panel shows it on the card, so keep it under 100 characters.
 - `size` is `small`, `medium` or `large`.
 - `details` is Markdown that the panel shows when the person opens the proposal. Write these parts, each under a bold heading, and keep the whole under 250 words:

@@ -2,7 +2,10 @@
   "place": "left",
   "size": 260,
   "title": "Repos",
-  "link_handlers": [{ "kind": "url", "pattern": "/browse/[A-Z][A-Z0-9]*-\\d+" }],
+  "link_handlers": [
+    { "kind": "url", "pattern": "/browse/[A-Z][A-Z0-9]*-\\d+" },
+    { "kind": "url", "pattern": "app\\.asana\\.com/.*\\d{6,}" }
+  ],
   "palette": [
     { "title": "agent-deck: Find next work", "command": "agent-deck.find-next", "words": "queue tickets controller" },
     { "title": "agent-deck: Ticket details of this space", "command": "agent-deck.ticket", "words": "proposal plan" },
