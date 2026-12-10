@@ -4,8 +4,8 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, run, spaces, panes, agents, theme, notify, checking, home, appHome, readTextFile, writeTextFile, watchFolder, openOverlay, shared, setShared, nextCommand } from "herdr";
-import { config, repos, checkouts, makeWorktree, make, out, agentSettings, syncLook } from "./lib.js";
+import { exec, run, spaces, panes, agents, theme, notify, checking, home, appHome, readTextFile, writeTextFile, watchFolder, openOverlay, shared, setShared, nextCommand, pickFolder } from "herdr";
+import { config, readConfig, writeConfig, repos, locate, tilde, checkouts, makeWorktree, make, out, agentSettings, syncLook } from "./lib.js";
 import { openSettings, openRestore } from "./row.js";
 import { dir, file, saved, readQueue, proposalFor, ticketsOf, label } from "./store.js";
 
@@ -37,6 +37,15 @@ function setBusy(key, what) {
   const next = { ...(shared(BUSY) ?? {}) };
   if (what) next[key] = what; else delete next[key];
   setShared(BUSY, next);
+}
+
+// A proposal can name a repo that the Repos list does not have. Approve stops and asks on the card.
+const ASK = "agent-deck.ask"; // ticket key -> { name, path?, hidden? }
+export const asked = (key) => (shared(ASK) ?? {})[key];
+function setAsk(key, what) {
+  const next = { ...(shared(ASK) ?? {}) };
+  if (what) next[key] = what; else delete next[key];
+  setShared(ASK, next);
 }
 
 export const spaceFor = (key) => spaces().find((s) => s.named && s.name === key);
@@ -109,10 +118,19 @@ export async function approve(p) {
     if (!p.branch || !Array.isArray(p.repos) || p.repos.length === 0) throw new Error("The proposal names no branch or no repo.");
 
     const known = await repos();
+    // Before any worktree is made: a start that stops half way leaves worktrees behind.
+    const missing = p.repos.find((name) => !known.some((r) => r.name === name));
+    if (missing) {
+      const found = await locate(missing);
+      setAsk(p.key, { name: missing, ...found });
+      notify({ title: `${label(p)} needs a repo`, body: `${missing} is ${found.hidden ? "switched off" : "not"} in the Repos list. Answer on its card in the Queue panel.`, level: "warning" });
+      setBusy(p.key, null);
+      return;
+    }
+    setAsk(p.key, null);
     const places = [];
     for (const name of p.repos) {
       const repo = known.find((r) => r.name === name);
-      if (!repo) throw new Error(`The repo ${name} is not in the Repos list.`);
       setBusy(p.key, `worktree in ${name}`);
       const have = (await checkouts(repo)).find((c) => c.branch === p.branch);
       places.push({ name, path: (have ?? (await makeWorktree(repo, p.branch))).path, isNew: !have });
@@ -157,6 +175,38 @@ export async function approve(p) {
   }
   setBusy(p.key, null);
 }
+
+// Answers the question of Approve: puts the missing repo in the Repos list, then starts the ticket.
+// `pick` opens the folder picker. Without it, the folder that agent-deck found is used.
+export async function addRepo(p, pick) {
+  const ask = asked(p.key);
+  if (!ask || busy(p.key)) return;
+  try {
+    let path = ask.path;
+    if (pick || !path) {
+      const folder = await pickFolder({ prompt: "Add repo" });
+      if (!folder) return;
+      path = folder.replace(/\/+$/, "");
+      // The Repos list names a repo after its folder, and the proposal finds the repo by that name.
+      const named = path.split("/").pop();
+      if (named !== ask.name) throw new Error(`That folder is named ${named}. The proposal names ${ask.name}.`);
+      if ((await exec("git", ["rev-parse", "--git-dir"], { cwd: path })).code !== 0) throw new Error("That folder is not a git repo.");
+    }
+    const { raw, cfg } = await readConfig();
+    const list = cfg.repos ?? {};
+    const hide = (list.hide ?? []).filter((name) => name !== ask.name);
+    const add = ask.hidden && !pick ? list.add ?? [] : [...new Set([...(list.add ?? []), tilde(path)])];
+    await writeConfig({ ...cfg, repos: { ...list, add, hide } }, raw);
+    setAsk(p.key, null);
+    run("agent-deck.reload");
+  } catch (err) {
+    notify({ title: `${ask.name} was not added`, body: message(err), level: "error" });
+    return;
+  }
+  await approve(p);
+}
+
+export const cancelAsk = (p) => setAsk(p.key, null);
 
 // Closes the space of a ticket and removes its worktrees. The branches stay.
 // It stops before it closes anything when a worktree holds changes that are not committed.
@@ -365,6 +415,7 @@ export class Queue {
     if (checking()) return;
     // Shared state outlives the app. No work survives a restart, so no ticket is busy now.
     setShared(BUSY, {});
+    setShared(ASK, {});
     this.load(cx);
     cx.timer.every(10000, (cx) => { this.load(cx); this.serve(cx); });
     cx.spawn(async (cx) => {
@@ -476,11 +527,21 @@ export class Queue {
       .child(div().text_color(t.dim).child([...(p.repos ?? []), p.size].filter(Boolean).join(" · ")))
       .child(busy(p.key)
         ? div().text_color(t.working).child(`${busy(p.key)} …`)
+        : asked(p.key) ? missing(p, asked(p.key))
         : h_flex().gap(6)
           .child(button(t, `ok-${p.key}`, "Approve", true, (cx) => this.act(approve, p, cx)))
           .child(button(t, `no-${p.key}`, "Skip", false, (cx) => this.act(skip, p, cx)))
           .when(bundled(p), (el) => el.child(button(t, `split-${p.key}`, "Split", false, (cx) => this.act(split, p, cx))))
           .child(button(t, `more-${p.key}`, "Details", false, () => this.details(p))));
+
+    // Approve found a repo that the Repos list does not have.
+    const missing = (p, ask) => v_flex().gap(5)
+      .child(div().text_color(t.blocked).child(ask.hidden ? `The repo ${ask.name} is switched off in the Repos list.`
+        : `The repo ${ask.name} is not in the Repos list.${ask.path ? ` Found at ${tilde(ask.path)}.` : ""}`))
+      .child(h_flex().gap(6)
+        .when(Boolean(ask.path), (el) => el.child(button(t, `add-${p.key}`, ask.hidden ? "Switch on" : "Add", true, (cx) => this.act((q) => addRepo(q, false), p, cx))))
+        .child(button(t, `pick-${p.key}`, ask.path ? "Other folder" : "Choose folder", !ask.path, (cx) => this.act((q) => addRepo(q, true), p, cx)))
+        .child(button(t, `drop-${p.key}`, "Cancel", false, (cx) => { cancelAsk(p); cx.notify(); })));
 
     const started = (p) => {
       const space = spaceFor(p.key);

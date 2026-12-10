@@ -4,13 +4,12 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { exec, theme, props, closeOverlay, home, checking, watchFolder } from "herdr";
-import { out } from "./lib.js";
+import { exec, theme, props, closeOverlay, checking, watchFolder } from "herdr";
+import { out, tilde } from "./lib.js";
 import { dir, readQueue, ticketsOf } from "./store.js";
 import { request, busy, button, message, script } from "./queue.js";
 
 const KEY = /^[A-Z][A-Z0-9]*-\d+$/;
-const tilde = (path) => (path.startsWith(home()) ? `~${path.slice(home().length)}` : path);
 
 export class Restore {
   init(cx) {

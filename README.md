@@ -16,7 +16,9 @@ Controller (a Claude session)  ->  queue file  ->  Queue panel  ->  you approve 
 2. **Approve or skip.** Each proposal shows the ticket, the reason it is next, and the repos it changes. Nothing starts without **Approve**.
 
    The controller puts two or three closely related tickets of one epic in one proposal, a **bundle**. One space and one session do them in order, and each ticket gets its own pull request, stacked on the one before. **Split** turns a bundle back into one proposal for each ticket.
-3. **Start.** On Approve, agent-deck makes a worktree in each repo of the ticket. It opens one space named after the ticket, with a tab for each repo, and starts one Claude Code session there. The session gets the other worktrees with `--add-dir`, so it sees every repo of the ticket.
+3. **Start.** A proposal can name a repo that the Repos list does not have. Approve then makes nothing and asks on the card: **Add** the folder that agent-deck found beside your other repos, **Switch on** a repo that is switched off, or choose the folder yourself. The ticket starts when you answer.
+
+   On Approve, agent-deck makes a worktree in each repo of the ticket. It opens one space named after the ticket, with a tab for each repo, and starts one Claude Code session there. The session gets the other worktrees with `--add-dir`, so it sees every repo of the ticket.
 
 ## The panels
 

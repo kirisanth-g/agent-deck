@@ -2,8 +2,8 @@
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { run, theme, props, closeOverlay, notify, pickFolder, home, checking } from "herdr";
-import { readConfig, writeConfig, wtRepos, expand, agentSettings, TRACKERS, trackerOf } from "./lib.js";
+import { run, theme, props, closeOverlay, notify, pickFolder, checking } from "herdr";
+import { readConfig, writeConfig, wtRepos, expand, tilde, agentSettings, TRACKERS, trackerOf } from "./lib.js";
 import { button, message } from "./queue.js";
 
 // The text settings: where each lives in the config, and what the dialog says about it.
@@ -12,8 +12,6 @@ const FIELDS = [
   { id: "folder", at: ["controller", "folder"], title: "Controller folder", help: "The folder the controller session starts in. Empty: your home folder.", placeholder: "~" },
   { id: "task", at: ["agent", "task"], title: "First message of a ticket session", help: "{ticket} is the ticket key, {url} its address, {id} its id in the tracker, {title} its title. Empty: /ticket-start {ticket}.", placeholder: "/ticket-start {ticket}" },
 ];
-
-const tilde = (path) => (path.startsWith(home()) ? `~${path.slice(home().length)}` : path);
 
 export class Settings {
   init(cx) {

@@ -66,18 +66,39 @@ export async function wtRepos() {
     .map(([name, path]) => ({ name, path, wt: true }));
 }
 
+export const tilde = (path) => (path.startsWith(home()) ? `~${path.slice(home().length)}` : path);
 export const expand = (path) => String(path).replace(/^~(?=\/|$)/, home()).replace(/\/+$/, "");
 
 // `wt repo ls` prints a table: name, path, domain, ports. The first line is the header.
 // A repo that wt does not know has `wt: false`: its worktrees are made with git alone.
 export async function repos() {
-  const { add = [], hide = [] } = (await config()).repos ?? {};
+  const { hide = [] } = (await config()).repos ?? {};
+  return (await allRepos()).filter((repo) => !hide.includes(repo.name));
+}
+
+// The same list with the repos that are switched off.
+export async function allRepos() {
+  const { add = [] } = (await config()).repos ?? {};
   const list = await wtRepos();
   for (const entry of add) {
     const path = expand(entry);
     if (!list.some((repo) => repo.path === path)) list.push({ name: path.split("/").pop(), path, wt: false });
   }
-  return list.filter((repo) => !hide.includes(repo.name));
+  return list;
+}
+
+// Where a repo that the Repos list does not have probably is: { path, hidden } or {}.
+// A repo that is switched off is `hidden`. Any other is looked for beside the repos in the list.
+export async function locate(name) {
+  const all = await allRepos();
+  const off = all.find((repo) => repo.name === name);
+  if (off) return { path: off.path, hidden: true };
+  const cfg = await config();
+  const parents = new Set([...all.map((repo) => repo.path.replace(/\/[^/]+$/, "")), expand(cfg.controller?.folder ?? "~")]);
+  for (const parent of parents) {
+    if ((await exec("test", ["-e", `${parent}/${name}/.git`])).code === 0) return { path: `${parent}/${name}` };
+  }
+  return {};
 }
 
 // Makes a worktree beside the repo, in `<repo>.worktrees/<branch>`, the place wt uses.
