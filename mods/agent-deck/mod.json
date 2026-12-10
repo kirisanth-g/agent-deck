@@ -4,6 +4,7 @@
   "title": "Repos",
   "link_handlers": [
     { "kind": "url", "pattern": "/browse/[A-Z][A-Z0-9]*-\\d+" },
+    { "kind": "url", "pattern": "linear\\.app/.*/issue/[A-Z][A-Z0-9]*-\\d+" },
     { "kind": "url", "pattern": "app\\.asana\\.com/.*\\d{6,}" }
   ],
   "palette": [

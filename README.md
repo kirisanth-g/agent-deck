@@ -24,7 +24,7 @@ Controller (a Claude session)  ->  queue file  ->  Queue panel  ->  you approve 
 
 **Finish**, in the details of a ticket in progress, closes its space and removes its worktrees. It asks once more first, it keeps the branches, and it refuses when a worktree has changes that are not committed.
 
-A Ctrl/Cmd-click on a ticket address (a Jira `.../browse/ABC-123` address or an Asana task address) in a terminal shows the proposal, when agent-deck has one for that ticket. Any other ticket opens in the browser as before.
+A Ctrl/Cmd-click on a ticket address (a Jira `.../browse/ABC-123` address, a Linear `.../issue/ABC-123` address or an Asana task address) in a terminal shows the proposal, when agent-deck has one for that ticket. Any other ticket opens in the browser as before.
 
 Each ticket in progress shows the state of its session: **needs you**, **done** or working, with the time since it changed. The tickets that need you are first.
 
@@ -78,8 +78,8 @@ Herdr's Settings window does show the options of a layout, as switches and choic
 
 | Key | Use |
 | --- | --- |
-| `tracker.kind` | The tracker: `jira` or `asana`. Default: `jira`. |
-| `tracker.query` | The search the controller runs for candidate tickets. For Jira this is JQL. For Asana it is plain words that name the project, the section and the person. An older file has it as `tracker.candidateJql`, and that still works. |
+| `tracker.kind` | The tracker: `jira`, `linear` or `asana`. Default: `jira`. |
+| `tracker.query` | The search the controller runs for candidate tickets. For Jira this is JQL. For Linear it is plain words that name the team, the state and the person. For Asana it is plain words that name the project, the section and the person. An older file has it as `tracker.candidateJql`, and that still works. |
 | `repos.add`, `repos.hide` | Repo folders to add to the Repos list, and repo names to hide. |
 | `controller.folder` | The folder the controller session starts in. Default: your home folder. |
 | `agent.task` | The first message of a ticket session. `{ticket}` is the ticket key, `{url}` its address, `{id}` its id in the tracker and `{title}` its title. Default: `/ticket-start {ticket}`. agent-deck adds a note that the worktrees exist, so the session does not make them again. |
@@ -88,7 +88,7 @@ Herdr's Settings window does show the options of a layout, as switches and choic
 
 Claude Code asks whether you trust a new git folder that carries its own pre-approved permissions, and a worktree with a copied `.claude/settings.local.json` is one. With `agent.acceptTrust` off, go to the ticket's space and answer the question. Turn it on only when every repo in the list is yours: you no longer see what the folder pre-approves.
 
-The controller reaches the tracker through the tools of its Claude Code session, for example the Atlassian connector or the Asana connector. agent-deck stores no tracker token.
+The controller reaches the tracker through the tools of its Claude Code session, for example the Atlassian, Linear or Asana connector. agent-deck stores no tracker token.
 
 An Asana task has no short key, only a long number. The controller gives each task a short key, `AS-` and the last 4 digits of that number, for example `AS-4821`. The space has that name, and the branch starts with it. The first message tells the session which Asana task the key stands for. The default first message starts a `/ticket-start` skill of your own; for Asana, set `agent.task` to a message or a skill that reads an Asana task, for example `Do the Asana task at {url}`.
 

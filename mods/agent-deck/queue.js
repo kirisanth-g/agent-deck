@@ -319,6 +319,7 @@ export async function bringBack(job) {
     // The queue holds no tracker address of its own. On a tracker whose address has the key,
     // the address of another entry gives the address of this one.
     const like = queue.proposals.find((q) => !q.id && typeof q.url === "string" && q.url.includes(`/${q.key}`));
+    // A Linear address has the title after the key. The address works without it.
     const address = (k) => (like ? `${like.url.slice(0, like.url.indexOf(`/${like.key}`))}/${k}` : undefined);
     const tickets = keys.map((k, i) => ({
       key: k,

@@ -30,6 +30,13 @@ The person approves a proposal in the Queue panel, and the panel then starts a s
 - `key` is the issue key, for example `ABC-123`. `branch` is the key alone. Do not write `id`.
 - The parent of a ticket is its epic or its parent issue. A ticket is blocked when an "is blocked by" link names an open issue.
 
+### Linear (`tracker.kind` is `linear`)
+
+- The query is plain words. It names the team, the state and the person, and sometimes the cycle or the project, for example "my issues in the team Web that are in Todo, in the current cycle". Find those issues with the Linear tools. Keep Linear's order: priority first, unless the query says another order.
+- `key` is the issue identifier, for example `ABC-123`. `branch` is the key alone. Do not write `id`.
+- `url` is the issue's address in Linear.
+- The parent of an issue is its parent issue, or else its project. An issue is blocked when a "blocked by" relation names an issue that is not done or cancelled.
+
 ### Asana (`tracker.kind` is `asana`)
 
 - The query is plain words. It names the project, the section and the person, for example "my open tasks in the To do section of the project Web app". Find those tasks with the Asana tools. Take only tasks that are not complete, in the order of the section.

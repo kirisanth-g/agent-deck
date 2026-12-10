@@ -25,6 +25,7 @@ export async function writeConfig(cfg, raw) {
 // The trackers the controller skill knows. `query` says what the person writes as the ticket search.
 export const TRACKERS = {
   jira: { name: "Jira", query: "A JQL search, for example: project = ABC AND assignee = currentUser() AND sprint in openSprints() ORDER BY rank" },
+  linear: { name: "Linear", query: "Plain words that name the team, the state and the person, for example: my issues in the team Web that are in Todo, in the current cycle" },
   asana: { name: "Asana", query: "Plain words that name the project, the section and the person, for example: my open tasks in the To do section of the project Web app" },
 };
 

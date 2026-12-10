@@ -31,7 +31,8 @@ export async function proposalFor(key) {
 // What a ticket address names: { key } on a tracker with short keys, { ids } on one without.
 // An Asana address holds the ids of the project and of the task, so every long number is a candidate.
 export function ticketIn(url) {
-  const key = url.match(/\/browse\/([A-Z][A-Z0-9]*-\d+)/)?.[1] ?? null;
+  // Jira: .../browse/ABC-123. Linear: .../issue/ABC-123/the-title.
+  const key = url.match(/\/(?:browse|issue)\/([A-Z][A-Z0-9]*-\d+)/)?.[1] ?? null;
   return { key, ids: key ? [] : url.match(/\d{6,}/g) ?? [] };
 }
 
