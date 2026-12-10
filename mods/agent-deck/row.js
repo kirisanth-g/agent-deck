@@ -9,6 +9,8 @@ export const openSettings = () => openOverlay({ mod: "agent-deck", props: { view
 
 export const openRestore = () => openOverlay({ mod: "agent-deck", props: { view: "restore" }, kind: "dialog", width: 640, height: 460 });
 
+export const openAdd = () => openOverlay({ mod: "agent-deck", props: { view: "add" }, kind: "dialog", width: 600, height: 220 });
+
 export class Link {
   init(_cx) {}
 

@@ -24,6 +24,7 @@ mods/agent-deck/
   detail.js     one proposal, as a dialog
   settings.js   the config file, as a dialog
   restore.js    the search for saved conversations, as a dialog
+  add.js        tickets that the person names, as a dialog; the controller writes their proposals
   sessions.py   finds saved Claude Code conversations, and joins one that is in two files
   mod.json
 skills/deck-next/SKILL.md   the controller skill, and the queue file format

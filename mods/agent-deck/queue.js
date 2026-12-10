@@ -6,7 +6,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, run, spaces, panes, agents, theme, notify, checking, home, appHome, readTextFile, writeTextFile, watchFolder, openOverlay, shared, setShared, nextCommand, pickFolder } from "herdr";
 import { config, readConfig, writeConfig, repos, locate, tilde, checkouts, makeWorktree, make, out, agentSettings, syncLook } from "./lib.js";
-import { openSettings, openRestore } from "./row.js";
+import { openSettings, openRestore, openAdd } from "./row.js";
 import { dir, file, saved, readQueue, proposalFor, ticketsOf, label } from "./store.js";
 
 export { dir, readQueue, proposalFor, ticketsOf, label };
@@ -23,7 +23,8 @@ const BUSY = "agent-deck.busy"; // shared by every view: ticket key -> what runs
 // A dialog closes before its work can finish, and Herdr cancels the work of a closed view.
 // So a dialog leaves a request here, and the Queue view, which stays open, does the work.
 // "restore" also carries a job: { keys, session }, a conversation that the Restore dialog found.
-const REQUEST = "agent-deck.request"; // { key, action: "approve" | "skip" | "split" | "finish" | "resume" | "restore", job? } or null
+// "add" carries { items }: the ticket keys or addresses that the person typed in the Add dialog.
+const REQUEST = "agent-deck.request"; // { key, action: "approve" | "skip" | "split" | "finish" | "resume" | "restore" | "add", job? } or null
 
 export function request(key, action, job) {
   setShared(REQUEST, { key, action, job });
@@ -426,6 +427,7 @@ export class Queue {
         if (command.endsWith("settings")) openSettings();
         if (command.endsWith("resume")) this.resumeAll(cx);
         if (command.endsWith("restore")) openRestore();
+        if (command.endsWith("add")) openAdd();
         this.serve(cx);
       }
     });
@@ -452,24 +454,34 @@ export class Queue {
     }
   }
 
-  // Asks the controller for a new list. Starts the controller session when none is open.
-  findNext(cx) {
+  // Asks the controller for a new list.
+  findNext(cx) { this.tell(cx, "/deck-next", true); }
+
+  // Asks the controller to read tickets that the person named, and to propose them.
+  add(cx, items) {
+    this.tell(cx, `/deck-next add ${items.join(" ")}`, false);
+    notify({ title: `The controller reads ${items.length === 1 ? "the ticket" : `${items.length} tickets`}`, body: "Each proposal shows in the queue when it is ready.", level: "info" });
+  }
+
+  // Sends a message to the controller. Starts the controller session when none is open.
+  // `show` goes to the controller's space.
+  tell(cx, text, show) {
     cx.spawn(async (cx) => {
       try {
         const space = spaces().find((s) => s.named && s.name === CONTROLLER);
         const terminal = terminalOf(space);
         if (space && terminal) {
           // After a restart the space is open but its terminal is a shell: start the controller there.
-          const start = `claude /deck-next --append-system-prompt ${quote(CONTROLLER_ROLE)}`;
-          await exec("hc", ["send", terminal, (await runsClaude(terminal)) ? "/deck-next" : start]);
-          run("space.select", { id: space.id });
+          const start = `claude ${quote(text)} --append-system-prompt ${quote(CONTROLLER_ROLE)}`;
+          await exec("hc", ["send", terminal, (await runsClaude(terminal)) ? text : start]);
+          if (show) run("space.select", { id: space.id });
         } else {
           const cfg = await config();
           const folder = String(cfg.controller?.folder ?? "~").replace(/^~(?=\/|$)/, home());
-          run("space.new", { name: CONTROLLER, folder, argv: ["claude", "/deck-next", "--append-system-prompt", CONTROLLER_ROLE] });
+          await make("space.new", { name: CONTROLLER, folder, argv: ["claude", text, "--append-system-prompt", CONTROLLER_ROLE], focus: show });
         }
       } catch (err) {
-        notify({ title: "Find next work failed", body: message(err), level: "error" });
+        notify({ title: "The controller did not get the message", body: message(err), level: "error" });
       }
       cx.notify();
     });
@@ -481,6 +493,7 @@ export class Queue {
     if (!asked) return;
     setShared(REQUEST, null);
     if (asked.action === "restore") { this.act(bringBack, asked.job, cx); return; }
+    if (asked.action === "add") { this.add(cx, asked.job.items); return; }
     const p = this.queue.proposals.find((q) => q.key === asked.key);
     if (p) this.act({ skip, split, finish, resume }[asked.action] ?? approve, p, cx);
   }
@@ -571,6 +584,7 @@ export class Queue {
       .child(h_flex().px(4).items_center().justify_between()
         .child(div().text_color(t.muted).child("Queue"))
         .child(h_flex().gap(6)
+          .child(button(t, "add", "Add", false, () => { openAdd(); }))
           .child(button(t, "restore", "Bring back", false, () => { openRestore(); }))
           .child(button(t, "find-next", "Find next work", false, (cx) => this.findNext(cx)))))
       .when(Boolean(this.error), (el) => el.child(div().text_color(t.blocked).child(this.error)))

@@ -1,6 +1,6 @@
 ---
 name: deck-next
-description: Act as the agent-deck controller - find the next tickets to work on and write them to the agent-deck queue for the person to approve. Use when the person runs /deck-next, presses "Find next work" in the agent-deck Queue panel, or asks what to work on next, what to pick up, or to refill the queue.
+description: Act as the agent-deck controller - find the next tickets to work on and write them to the agent-deck queue for the person to approve. Use when the person runs /deck-next, presses "Find next work" or "Add" in the agent-deck Queue panel, or asks what to work on next, what to pick up, to refill the queue, or to put a named ticket in the queue.
 ---
 
 # deck-next: propose the next tickets
@@ -21,6 +21,21 @@ The person approves a proposal in the Queue panel, and the panel then starts a s
 9. **Choose the repos.** For each ticket, name every repo it changes, by the names in the repo list. Put the repo with the main change first: the session starts there.
 10. **Write the queue.** Write the file in one write, with the kept entries first.
 11. **Reply.** Give a short table: ticket, why it is next, repos. Name each bundle and say why its tickets go together. Then list what you dropped and why.
+
+## Add tickets that the person names
+
+The message `/deck-next add <tickets>` comes from the **Add** dialog of the panel. Each ticket is a key (`ABC-123`) or an address. The person chose these tickets, so do not search and do not rank.
+
+1. Read the config and the queue, as in steps 1 and 2.
+2. Read each ticket from the tracker, by its key or its address. When the tracker does not have it, say so and go on with the others.
+3. Write one `proposed` entry for each ticket, before the other proposed entries. Keep every entry that is in the file. Fill each field as for any proposal: the repos (step 9), `branch`, `size`, `details`, and for a tracker with no short key the `id` and the `key` you make.
+4. Do not drop a ticket that the person named, and do not count the free slots: the panel checks the cap at Approve.
+   - The ticket is blocked, or it is done or closed in the tracker: add it, and say so in `reason`.
+   - A worktree or an open pull request exists for it: add it, and say so in `reason`. Tell the person in your reply that **Bring back** restores the old session.
+   - An entry with state `started` has the ticket: do not add it. Say that it is in progress.
+   - An entry with state `skipped` has the ticket: set that entry to `proposed`, and write its fields again.
+5. Do not bundle the tickets unless the person says so.
+6. Reply in one or two lines for each ticket: what you added, and anything the person must know before Approve.
 
 ## Trackers
 

@@ -32,11 +32,13 @@ Each ticket in progress shows the state of its session: **needs you**, **done** 
 
 **Resume** shows on a ticket in progress whose session stopped, for example after the computer restarts. It starts Claude Code again in the ticket's space with the conversation that last ran in its worktree, and it makes the space again when the space is closed. The session then waits for your next message. **Resume all** does this for every stopped ticket.
 
+**Add** puts a ticket of your choice in the queue. Type its key, for example `ABC-123`, or paste its address. For Asana, paste the address of the task. The controller reads the ticket and writes its proposal: the repos, the reason and the details. The proposal then waits for Approve like any other, and it says so when the ticket is blocked or has work in flight.
+
 **Bring back** is for a ticket that is no longer in the queue, for example one whose space you closed. Type one ticket key or more. agent-deck finds the saved Claude Code conversations that ran on a branch or in a folder named after each ticket. **Bring back** on a conversation puts the ticket in progress again and starts the session with that conversation. The session opens in the newest folder of the conversation that is still a checkout, or in the main checkout when the worktree is gone. One conversation that did two tickets comes back as one entry.
 
 A conversation can be in two files: this happens when its worktree is removed while the session runs. Bring back and Resume join the files first, and keep a copy of each in `~/.claude/backups/agent-deck/`.
 
-The command palette has five entries: **agent-deck: Find next work**, **agent-deck: Ticket details of this space**, **agent-deck: Resume stopped sessions**, **agent-deck: Bring back a session** and **agent-deck: Settings**.
+The command palette has six entries: **agent-deck: Find next work**, **agent-deck: Add a ticket**, **agent-deck: Ticket details of this space**, **agent-deck: Resume stopped sessions**, **agent-deck: Bring back a session** and **agent-deck: Settings**.
 
 **Repos** lists your repos and their worktrees. The repos are the ones registered with [`wt`](#requirements), plus `repos.add` and minus `repos.hide` from the config file.
 
